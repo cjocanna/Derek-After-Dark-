@@ -48,7 +48,7 @@ main.home{width:min(100vw,76dvh,610px)}
 
 <button class="down" data-key="4" aria-label="Down through platform"><span>▼</span><small>DOWN</small></button>
 </div><div class="actions"><button class="jump" data-key="2" aria-label="Jump"><span>▲</span>JUMP</button><button class="swat" data-key="3" aria-label="Swat"><span>✦</span>SWAT</button></div></nav>
-<footer>← → MOVE　 ↓ DROP　 SPACE JUMP　 X SWAT　 P PAUSE</footer></main>
+<footer>← → MOVE　 ↓ DROP　 SPACE JUMP　 X SWAT　 P PAUSE　 M MUSIC</footer></main>
 <script>
 const cv=document.querySelector('canvas'),c=cv.getContext('2d'),buttons=[...document.querySelectorAll('button')],ink='#19132e',cream='#fff1cc',gold='#ffbf61',mint='#7ef7dd',pink='#ff8279',R=Math.round,S=Math.sin
 function r(x,y,w,h,k){c.fillStyle=k;c.fillRect(R(x),R(y),R(w),R(h))}
@@ -64,6 +64,90 @@ for(let j=0;j<7;j++)for(let i=0;i<3;i++)if(+b[j]&(4>>i))r(x+i*z,y+j*z,z,z,k)
 x+=4*z}}
 let clock=0,mute=false,audio,mode,score,best=0,t,x,y,v,f,ground,jump,swat,hat,items,fx,keys={},combo,chain,stun,bot,buffer,shake
 try{best=+localStorage.derekBest||0}catch{}
+// "Window Seat" — 32 bars, swung eighths, looped at a sample boundary.
+function windowSeat(){
+ const beat=12000,rate=22050,out=new Float32Array(beat*128)
+ const changes=[
+ [41,45,48,49,57,60,64,67],[38,42,45,44,54,60,64,69],
+ [43,46,50,49,58,62,65,69],[36,40,43,40,58,62,64,69],
+ [41,48,45,44,57,60,64,67],[45,49,52,51,55,61,65,70],
+ [38,41,45,44,53,57,60,64],[43,47,50,49,53,59,62,69],
+ [40,43,46,44,55,58,62,67],[45,49,52,51,55,61,65,70],
+ [38,45,41,42,53,57,60,64],[43,47,50,49,53,59,64,69],
+ [43,50,46,47,58,62,65,69],[36,40,43,42,58,62,64,69],
+ [41,45,48,45,57,60,64,67],[36,43,46,40,58,61,64,67]]
+ const melody=[
+ [0,69,72,76,0,74,72,0],[69,0,0,66,69,72,76,0],
+ [74,0,0,70,0,69,67,65],[0,64,67,69,0,70,69,67],
+ [69,0,72,0,0,76,79,81],[0,79,76,73,0,70,0,69],
+ [65,0,0,64,65,69,72,0],[0,71,69,67,0,0,0,0],
+ [0,67,70,74,0,0,70,67],[73,0,0,70,0,69,64,0],
+ [65,69,72,76,0,72,69,0],[0,67,71,74,0,76,0,0],
+ [77,0,74,0,0,70,69,67],[0,64,67,70,0,74,72,0],
+ [69,0,0,67,65,0,0,0],[0,0,0,60,64,67,70,0]]
+ let seed=1234
+ function play(at,n,len,amp,type){
+  let start=Math.round(at*beat),count=Math.floor(len*beat),hz=440*2**((n-69)/12),p=0,old=0
+  for(let j=0;j<count;j++){
+   let u=j/count,w
+   p=(p+hz/rate)%1
+   let tri=1-4*Math.abs(p-.5)
+   if(type===0)w=tri*(1-.6*u)
+   if(type===1)w=(tri*.62+(p<.25?.75:-.25)*.65)*(1-u)**2
+   if(type===2)w=(tri*.58+(p<.5?.42:-.42))*(1-.82*u)
+   if(type===3){seed=(Math.imul(seed,1664525)+1013904223)>>>0;let noise=seed/2147483648-1;w=(noise-old)*(1-u)**4;old=noise}
+   if(type===4)w=Math.sin(6.283185*(48*j/rate+1.8*(1-Math.exp(-25*u))))*(1-u)**3
+   let k=(start+j)%out.length
+   out[k]+=w*amp*Math.min(1,j/70,(count-j)/180)
+  }
+ }
+ for(let bar=0;bar<32;bar++){
+  let idx=bar%16,c=changes[idx],base=bar*4
+  for(let b=0;b<4;b++){
+   play(base+b,c[b],.91,.118,0)
+   play(base+b,0,b%2?.22:.11,b%2?.041:.022,3)
+   if(b%2)play(base+b+.64,0,.12,.026,3)
+   else play(base+b,0,.34,.055,4)
+  }
+  for(let off of (bar%2?[0,1.64,3]:[.64,2,3.64]))
+   c.slice(4).forEach((n,j)=>play(base+off+j*.008,n,off==2?.84:.47,.036,1))
+  let line=melody[idx]
+  if(bar>=16&&idx%4===1)line=[0,c[4]+12,c[5]+12,c[6]+12,0,c[5]+12,c[4]+12,0]
+  if(bar>=16&&idx%4===2)line=[0,0,c[6]+12,0,c[5]+12,0,0,0]
+  line.forEach((n,j)=>{
+   if(!n)return
+   let at=base+Math.floor(j/2)+(j%2?.64:0),len=line[j+1]?(j%2?.31:.57):.86
+   play(at,n,len,.048,2);play(at+.64,n,.3,.007,2)
+  })
+ }
+ return out
+}
+let soundtrack,musicGain,musicOff=false
+try{musicOff=localStorage.derekMusic==='off'}catch{}
+function updateVolume(){
+ if(!musicGain)return
+ musicGain.gain.setTargetAtTime(mute||musicOff||mode==='pause'||document.hidden?0:.54,audio.currentTime,.025)
+}
+function enableAudio(){
+ try{
+  audio??=new AudioContext()
+  if(audio.state!=='running')audio.resume().catch(()=>{})
+  if(!soundtrack){
+   let samples=windowSeat(),buffer=audio.createBuffer(1,samples.length,22050)
+   buffer.getChannelData(0).set(samples)
+   musicGain=audio.createGain();musicGain.gain.value=0
+   soundtrack=audio.createBufferSource();soundtrack.buffer=buffer;soundtrack.loop=true
+   soundtrack.connect(musicGain);musicGain.connect(audio.destination);soundtrack.start()
+  }
+  updateVolume()
+ }catch{}
+}
+function toggleMusic(){
+ musicOff=!musicOff
+ try{localStorage.derekMusic=musicOff?'off':'on'}catch{}
+ updateVolume()
+}
+
 function note(a,b,d=.1,kind='square'){
 if(!audio||mute)return
 let o=audio.createOscillator(),g=audio.createGain(),u=audio.currentTime;o.type=kind;o.frequency.setValueAtTime(a,u);o.frequency.exponentialRampToValueAtTime(b,u+d);g.gain.setValueAtTime(.045,u);g.gain.exponentialRampToValueAtTime(.001,u+d);o.connect(g);g.connect(audio.destination);o.start();o.stop(u+d)}
@@ -345,11 +429,11 @@ const pane=document.querySelector('#choices'),main=document.querySelector('main'
 function pixel(label,x,y,size,k=cream){
 c.font=size+'px Pixel,monospace';c.textAlign='center';c.fillStyle=k;c.fillText(label.toUpperCase(),x,y)
 }
-function begin(n=0){
+function begin(n=0){enableAudio();
 if(n!==0&&!(cleared&(1<<n)))return
 first=n;lives=9;reset(n);sync()
 }
-function home(){mode='home';keys={};sync()}
+function home(){mode='home';keys={};sync();updateVolume()}
 function sync(){
 if(view===mode)return
 view=mode
@@ -819,7 +903,7 @@ for(let i of [112,248]){star(i,18,gold);star(i-7,34,mint)}
 pixel('LIVES',41,21,11,cream)
 for(let j=0;j<9;j++){let a=6+j*9,b=31,k=j<lives?pink:'#493757';r(a+1,b,2,2,k);r(a+4,b,2,2,k);r(a,b+1,7,3,k);r(a+1,b+4,5,1,k);r(a+2,b+5,3,1,k);r(a+3,b+6,1,1,k)}
 pixel('LV '+(level+1),41,55,11,gold)
-pixel(mute?'MUTE':'SOUND',287,37,10,mint);r(329,23,5,16,cream);r(338,23,5,16,cream)
+pixel(musicOff?'MUSIC OFF':'MUSIC ON',283,23,9,mint);pixel(mute?'MUTED':'SOUND',283,48,10,cream);r(329,23,5,16,cream);r(338,23,5,16,cream)
 r(0,65,360,24,'#30244b');txt('CHAOS '+score,59,81,12,gold);txt(Math.ceil(t)+'s',180,81,14,t<=10?pink:cream);txt((items.length-left)+'/'+items.length+' WRECKED',297,81,11,mint)
 if(bed){
 r(0,65,360,24,'#392445');txt('BEDROOM   •   LEVEL '+(level+1)+' ON HOLD',180,81,11,gold)
@@ -836,8 +920,8 @@ txt(g.carry?'CAUGHT':g.anger?'RUN!  Lose the human • '+g.anger.toFixed(1)+'s':
 }else picker()
 if(['win','lose','pause','over'].includes(mode))overlay()
 }
-function pause(){if(mode=='pause')mode=prevMode;else if(mode=='play'||mode=='ready'){prevMode=mode;mode='pause'}keys={};sync()}
-function press(i){if(menu)return;try{audio??=new AudioContext();audio.resume()}catch{}
+function pause(){if(mode=='pause')mode=prevMode;else if(mode=='play'||mode=='ready'){prevMode=mode;mode='pause'}keys={};sync();updateVolume()}
+function press(i){if(menu)return;enableAudio();
 if(guard.carry>0)return;if(mode=='ready')mode='play';if(mode!='play')return
 if(i==4&&ground&&y<399){y+=4;v=87;ground=false;buffer=0;note(300,110);return}keys[i]=true;if(i==3)swing();if(i==2)buffer=.13}
 const fingers=new Map()
@@ -862,18 +946,20 @@ el.onpointerup=el.onpointercancel=el.onlostpointercapture=e=>release(e.pointerId
 })
 cv.onpointerdown=e=>{let a=e.offsetX*360/cv.clientWidth,b=e.offsetY*462/cv.clientHeight
 if(!['ready','play'].includes(mode))return
-if(b<64&&a>260&&a<314)mute=!mute
+if(b<64&&a>250&&a<314){enableAudio();if(b<32)toggleMusic();else{mute=!mute;updateVolume()}}
 else if(b<64&&a>=314)pause()
 else{press(3);keys[3]=false}}
 const map={ArrowDown:4,KeyS:4,ArrowLeft:0,KeyA:0,ArrowRight:1,KeyD:1,ArrowUp:2,KeyW:2,Space:2,KeyX:3}
 onkeydown=e=>{
 if(e.repeat)return
+if(e.code=='KeyM'){enableAudio();toggleMusic();return}
 if(e.code=='Escape'||e.code=='KeyP'){if(mode=='select')home();else pause();return}
 if(e.target.tagName=='BUTTON'&&pane.contains(e.target)&&['Space','Enter'].includes(e.code))return
 if(e.code=='Enter'){if(mode=='home')begin();else if(mode=='over'||mode=='win'&&level==19)begin(first);else if(mode=='win'||mode=='lose')advance();else if(mode=='pause')pause();return}
 if(e.code=='KeyL'&&mode=='home'){mode='select';return}
 if(e.code in map&&['ready','play'].includes(mode)){e.preventDefault();press(map[e.code])}}
 onkeyup=e=>keys[map[e.code]]=false
+document.addEventListener('visibilitychange',updateVolume)
 onblur=()=>{if(mode=='play')pause()}
 let last=performance.now()
 function frame(now){let dt=Math.min(.08,(now-last)/1000);last=now;if(mode!='pause')clock+=dt;while(dt>0){step(Math.min(dt,.008));dt-=.008}draw();requestAnimationFrame(frame)}requestAnimationFrame(frame)
